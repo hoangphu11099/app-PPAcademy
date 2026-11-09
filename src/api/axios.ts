@@ -1,32 +1,3 @@
-// import AsyncStorage from "@react-native-async-storage/async-storage";
-// import axios from "axios";
-// import * as SecureStore from "expo-secure-store";
-// import { Platform } from "react-native";
-
-// const apiClient = axios.create({
-//   baseURL: "http://192.168.20.16:8080",
-//   headers: {
-//     "Content-Type": "application/json",
-//   },
-// });
-
-// apiClient.interceptors.request.use(async (config) => {
-//   console.log("BaseURL:", config.baseURL);
-//   console.log("URL:", config.url);
-
-//   const token =
-//     Platform.OS === "web"
-//       ? await AsyncStorage.getItem("jwt_token")
-//       : await SecureStore.getItemAsync("jwt_token");
-//   if (token) {
-//     config.headers.Authorization = `Bearer ${token}`;
-//   }
-
-//   return config;
-// });
-
-// export default apiClient;
-
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import axios from "axios";
 import * as SecureStore from "expo-secure-store";
@@ -42,27 +13,34 @@ const apiClient = axios.create({
   },
 });
 
-let memoryToken: string | null = null;
+let memoryToken: string | null | undefined;
+let authFailureHandler: ((kind: "expired" | "password-change") => void) | null = null;
+export function setAuthFailureHandler(handler: typeof authFailureHandler) { authFailureHandler = handler; }
 
 export function setApiToken(token: string | null) {
   memoryToken = token;
 }
 
 export function getApiToken() {
-  return memoryToken;
+  return memoryToken ?? null;
 }
 
 async function resolveToken(): Promise<string | null> {
-  if (memoryToken) return memoryToken;
+  if (memoryToken !== undefined) return memoryToken;
   try {
-    const token =
-      Platform.OS === "web"
-        ? (await AsyncStorage.getItem("jwt_token")) ||
-          (await AsyncStorage.getItem("authToken"))
-        : (await SecureStore.getItemAsync("jwt_token")) ||
-          (await AsyncStorage.getItem("authToken"));
-    if (token) memoryToken = token;
-    return token;
+    let token: string | null;
+    if (Platform.OS === "web") {
+      token = (await AsyncStorage.getItem("jwt_token")) || (await AsyncStorage.getItem("authToken"));
+    } else {
+      token = await SecureStore.getItemAsync("jwt_token");
+      if (!token) {
+        token = (await AsyncStorage.getItem("authToken")) || (await AsyncStorage.getItem("jwt_token"));
+        if (token) await SecureStore.setItemAsync("jwt_token", token);
+      }
+      await AsyncStorage.multiRemove(["authToken", "jwt_token"]);
+    }
+    if (memoryToken === undefined) memoryToken = token;
+    return memoryToken;
   } catch {
     return null;
   }
@@ -75,6 +53,9 @@ apiClient.interceptors.request.use(async (config) => {
     !config.url.startsWith("/")
   ) {
     config.url = `/${config.url}`;
+  }
+  if (/^(https?:)?\/\//i.test(config.url || "") || config.baseURL !== env.apiBaseUrl) {
+    throw new Error("Only requests to the configured API are allowed");
   }
   const token = await resolveToken();
   if (token) {
@@ -89,6 +70,11 @@ apiClient.interceptors.response.use(
   (error) => {
     const status = error?.response?.status;
     const method = String(error?.config?.method || "get").toUpperCase();
+    const requestToken = String(error?.config?.headers?.Authorization || "");
+    if (requestToken && requestToken === `Bearer ${memoryToken}` && error?.config?.url !== "/login" && error?.config?.url !== "/logout") {
+      if (status === 401) { memoryToken = null; authFailureHandler?.("expired"); }
+      else if (status === 403 && error?.response?.data?.code === "PASSWORD_CHANGE_REQUIRED") authFailureHandler?.("password-change");
+    }
     if (status === 404 && method === "GET") {
       return Promise.resolve({
         data: error?.response?.data ?? { data: [] },

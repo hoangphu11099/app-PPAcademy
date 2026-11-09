@@ -1,21 +1,19 @@
 import { GlowTouchableOpacity as TouchableOpacity } from "@/src/components/GlowTouchableOpacity";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
-import * as SecureStore from "expo-secure-store";
 import React, { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Platform,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 
-import { logoutAPI } from "../../api/authApi";
+import { useAuth } from "@/src/context/AuthContext";
 
 const LogoutScreen = () => {
   const router = useRouter();
+  const { logout } = useAuth();
 
   const [loading, setLoading] = useState(false);
 
@@ -32,14 +30,7 @@ const LogoutScreen = () => {
           setLoading(true);
 
           try {
-            await logoutAPI();
-
-            if (Platform.OS === "web") {
-              await AsyncStorage.multiRemove(["jwt_token", "role"]);
-            } else {
-              await SecureStore.deleteItemAsync("jwt_token");
-              await SecureStore.deleteItemAsync("role");
-            }
+            await logout();
 
             Alert.alert("Thành công", "Đăng xuất thành công.", [
               {

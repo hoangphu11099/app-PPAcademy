@@ -1,4 +1,6 @@
-import { setApiToken } from "@/src/api/axios";
+import apiClient from "@/src/api/axios";
+import { useRouter } from "expo-router";
+import { setApiToken, setAuthFailureHandler } from "@/src/api/axios";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import React, {
@@ -28,10 +30,12 @@ async function readJwt(): Promise<string | null> {
         (await AsyncStorage.getItem("authToken"))
       );
     }
-    return (
-      (await SecureStore.getItemAsync("jwt_token")) ||
-      (await AsyncStorage.getItem("authToken"))
-    );
+    const stored = await SecureStore.getItemAsync("jwt_token");
+    if (stored) { await AsyncStorage.multiRemove(["authToken","jwt_token"]); return stored; }
+    const legacy = (await AsyncStorage.getItem("authToken")) || (await AsyncStorage.getItem("jwt_token"));
+    if (legacy) await SecureStore.setItemAsync("jwt_token", legacy);
+    await AsyncStorage.multiRemove(["authToken","jwt_token"]);
+    return legacy;
   } catch {
     return null;
   }
@@ -52,11 +56,11 @@ async function readRole(): Promise<string | null> {
 }
 
 async function writeJwt(token: string) {
-  await AsyncStorage.setItem("authToken", token);
   if (Platform.OS === "web") {
     await AsyncStorage.setItem("jwt_token", token);
   } else {
     await SecureStore.setItemAsync("jwt_token", token);
+    await AsyncStorage.multiRemove(["authToken","jwt_token"]);
   }
 }
 
@@ -85,13 +89,23 @@ async function clearAuthStorage() {
 }
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
+  const router = useRouter();
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+    setAuthFailureHandler(kind => {
+      if (!active) return;
+      if (kind === "password-change") { setUser((previous: any) => ({...previous, firstLogin:true})); router.replace("/(auth)/ChangePassword" as any); return; }
+      setToken(null); setUser(null); setApiToken(null);
+      void clearAuthStorage();
+      router.replace("/(auth)/login" as any);
+    });
     loadStoredAuth();
-  }, []);
+    return () => { active = false; setAuthFailureHandler(null); };
+  }, [router]);
 
   const loadStoredAuth = async () => {
     try {
@@ -126,6 +140,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const login = async (newToken: string, userData?: any) => {
+    await writeJwt(newToken);
     setToken(newToken);
     setApiToken(newToken);
 
@@ -135,7 +150,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       : null;
     if (merged) setUser(merged);
 
-    await writeJwt(newToken);
     if (merged) {
       await AsyncStorage.setItem("userData", JSON.stringify(merged));
     }
@@ -145,6 +159,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const logout = async () => {
+    try { await apiClient.post("/logout"); } catch { /* Local logout must still complete. */ }
     setToken(null);
     setUser(null);
     setApiToken(null);

@@ -21,7 +21,6 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { loginAPI } from "../../api/authApi";
-import { setApiToken } from "../../api/axios";
 import { interaction } from "../../theme/interaction";
 
 const { width } = Dimensions.get("window");
@@ -147,7 +146,7 @@ const LoginScreen = () => {
 
   const handleLogin = async () => {
     const user = username.trim();
-    const pass = password.trim();
+    const pass = password;
     if (!user || !pass) {
       Alert.alert(
         "Thiếu thông tin",
@@ -170,11 +169,11 @@ const LoginScreen = () => {
         return;
       }
 
-      setApiToken(token);
       await authLogin(token, {
         id: data.userId ?? data.user?.id ?? data.UserID,
         username: data.username ?? data.user?.username ?? user,
         role,
+        firstLogin: Boolean(data.first_login),
         fullName:
           data.fullName ??
           data.user?.fullName ??
@@ -182,6 +181,7 @@ const LoginScreen = () => {
           data.user?.FullName,
       });
 
+      if (data.first_login) { router.replace("/(auth)/ChangePassword" as any); return; }
       if (role === "admin") router.replace("/(admin)/DashboardAdmin" as any);
       else if (role === "teacher")
         router.replace("/(teacher)/DashboardTeacher" as any);

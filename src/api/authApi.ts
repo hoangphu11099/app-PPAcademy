@@ -15,6 +15,7 @@ export const forgotPasswordAPI = (email: string) => {
 
 export interface ChangePasswordRequest {
   new_password: string;
+  current_password?: string;
 }
 
 export const changePasswordAPI = (data: ChangePasswordRequest) => {

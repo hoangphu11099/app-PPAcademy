@@ -47,12 +47,13 @@ function profilePath(role: string) {
 }
 
 const ChangePasswordScreen = () => {
+	const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, login, logout } = useAuth();
 
   /** Hủy bỏ → luôn về Hồ sơ (Profile), không về Dashboard */
   const goBackToProfile = async () => {
@@ -71,6 +72,7 @@ const ChangePasswordScreen = () => {
   };
 
   const validateForm = () => {
+    if (!user?.firstLogin && !currentPassword) { Alert.alert("Thiếu thông tin", "Vui lòng nhập mật khẩu hiện tại."); return false; }
     if (!newPassword || !confirmPassword) {
       Alert.alert("Lỗi", "Vui lòng nhập đầy đủ các trường mật khẩu.");
       return false;
@@ -97,14 +99,16 @@ const ChangePasswordScreen = () => {
     try {
       const response = await changePasswordAPI({
         new_password: newPassword,
+        current_password: currentPassword,
       });
+      if (response.data?.token) await login(response.data.token, {...user, firstLogin:false});
       Alert.alert(
         "Thành công 🎉",
         response.data?.message || "Đã đổi mật khẩu",
         [
           {
             text: "OK",
-            onPress: () => router.replace("/(auth)/login"),
+            onPress: () => { void goBackToProfile(); },
           },
         ],
       );
@@ -133,6 +137,7 @@ const ChangePasswordScreen = () => {
         </View>
 
         <View style={styles.form}>
+          {!user?.firstLogin && <><Text style={styles.label}>Mật khẩu hiện tại</Text><View style={styles.passwordContainer}><TextInput style={styles.passwordInput} value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry placeholder="Nhập mật khẩu hiện tại" /></View></>}
           <Text style={styles.label}>Mật khẩu mới</Text>
           <View style={styles.passwordContainer}>
             <TextInput
@@ -176,12 +181,11 @@ const ChangePasswordScreen = () => {
             )}
           </TouchableOpacity>
 
-          {/* Dòng cuối: chỉ HỦY BỎ → về Hồ sơ */}
           <TouchableOpacity
             style={styles.cancelLink}
-            onPress={goBackToProfile}
+            onPress={() => { if (user?.firstLogin) { void logout().then(() => router.replace("/(auth)/login" as any)); } else { void goBackToProfile(); } }}
             activeOpacity={0.7}>
-            <Text style={styles.cancelText}>HỦY BỎ</Text>
+            <Text style={styles.cancelText}>{user?.firstLogin ? "ĐĂNG XUẤT" : "HỦY BỎ"}</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
